@@ -6,6 +6,7 @@
 #define SCHEDULER_H
 
 #include "HAL_GPIO/HAL_GPIO.h"
+#include "HAL_LCD/HAL_LCD.h"
 
 void Scheduler_Init(void);
 void Scheduler_RunMinuteTick(void);

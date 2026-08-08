@@ -21,8 +21,6 @@ typedef enum GPIO_Pin_Direction_t
   GPIO_DIRECTION_OUTPUT = 0
 } GPIO_Pin_Direction;
 
-#define GPIO_PORT_DIR(port)                     PORT_##port##_DIR
-
 #define GPIO_SET(port, pin)                     ((port) |=  (uint8_t)(pin))
 #define GPIO_CLR(port, pin)                     ((port) &= ~(uint8_t)(pin))
 #define GPIO_TOGGLE(port, pin)                  ((port) ^=  (uint8_t)(pin))
@@ -31,9 +29,5 @@ typedef enum GPIO_Pin_Direction_t
 #define GPIO_SET_INPUT(dir, pin)                ((dir)  |=  (uint8_t)(pin))
 
 void HAL_GPIO_Init(void);
-void HAL_GPIO_SetPinState(uint8_t port, uint8_t pin, GPIO_Pin_State state);
-GPIO_Pin_State HAL_GPIO_GetPinState(uint8_t port, uint8_t pin);
-void HAL_GPIO_TogglePinState(uint8_t port, uint8_t pin);
-void HAL_GPIO_SetPinDirection(uint8_t port, uint8_t pin, GPIO_Pin_Direction direction);
 
 #endif /* HAL_GPIO_H */

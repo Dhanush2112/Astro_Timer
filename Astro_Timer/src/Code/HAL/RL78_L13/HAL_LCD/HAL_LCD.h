@@ -16,109 +16,154 @@
 #ifndef HAL_LCD_H
 #define HAL_LCD_H
 
-#include "common.h"
+#include "HAL_Common.h"
 
-/* =========================================================================
- * Named segment identifiers
- * Numbering in comments refers to the home-screen annotation in Design_LUI.md
- * ========================================================================= */
+/* LCDM0 bits */
+#define LCDM0_MDSET_INTERNAL_BOOST (0x40U) /* MDSET1:MDSET0 = 01b */
+#define LCDM0_WAVEFORM_A           (0x00U) /* LWAVE = 0 */
+#define LCDM0_8_TIME_SLICE         (0x14U) /* LDTY2:LDTY1:LDTY0 = 101b */
+#define LCDM0_1_4_BIAS             (0x02U) /* LBAS1:LBAS0 = 10b */
 
-typedef enum
+/*
+ * LCDM0 = 0x56:
+ * bit7:6 = 01 -> internal voltage boosting
+ * bit5   = 0  -> waveform A
+ * bit4:2 = 101 -> 8-time-slice
+ * bit1:0 = 10 -> 1/4 bias
+ */
+#define LCDM0_INIT_VALUE                                                                           \
+  (LCDM0_MDSET_INTERNAL_BOOST | LCDM0_WAVEFORM_A | LCDM0_8_TIME_SLICE | LCDM0_1_4_BIAS)
+
+/* LCDM1 bits */
+#define LCDM1_LCDON  (0x80U)
+#define LCDM1_SCOC   (0x40U)
+#define LCDM1_VLCON  (0x20U)
+#define LCDM1_BLON   (0x10U)
+#define LCDM1_LCDSEL (0x08U)
+#define LCDM1_LCDVLM (0x01U)
+
+/*
+ * LCDC0:
+ * 0x18 = fMAIN / 2^15
+ * With HOCO/fMAIN = 16 MHz:
+ * LCDCL = 16000000 / 32768 = 488.28125 Hz
+ *
+ * This is suitable for debug and avoids dependency on 32.768 kHz subclock.
+ */
+#define LCDC0_FMAIN_DIV_32768 (0x18U)
+
+/*
+ * VLCD default/reference setting.
+ * Manual reset value is 0x04.
+ * For 1/4 bias this corresponds to VL4 around 4.00 V when using internal boost.
+ * Tune later for contrast after LCD is confirmed alive.
+ */
+#define VLCD_DEFAULT_VALUE (0x04U)
+
+#define LCD_RAM_USE_PROHIBITED_OFFSET (0x1AU)
+
+/*
+ * LCD glass:
+ *  - 34 segment pins
+ *  - 8 COM lines
+ *
+ * Logical frame format:
+ *
+ * frame[0]  -> LCD physical SEG pin 1
+ * frame[1]  -> LCD physical SEG pin 2
+ * ...
+ * frame[33] -> LCD physical SEG pin 34
+ *
+ * Each byte:
+ *
+ * bit0 -> COM1
+ * bit1 -> COM2
+ * bit2 -> COM3
+ * bit3 -> COM4
+ * bit4 -> COM5
+ * bit5 -> COM6
+ * bit6 -> COM7
+ * bit7 -> COM8
+ */
+
+#define HAL_LCD_SEG_PIN_COUNT (34U)
+#define HAL_LCD_COM_COUNT     (8U)
+#define HAL_LCD_FRAME_SIZE    (HAL_LCD_SEG_PIN_COUNT)
+
+#define HAL_LCD_COM1_MASK (0x01U)
+#define HAL_LCD_COM2_MASK (0x02U)
+#define HAL_LCD_COM3_MASK (0x04U)
+#define HAL_LCD_COM4_MASK (0x08U)
+#define HAL_LCD_COM5_MASK (0x10U)
+#define HAL_LCD_COM6_MASK (0x20U)
+#define HAL_LCD_COM7_MASK (0x40U)
+#define HAL_LCD_COM8_MASK (0x80U)
+
+typedef uint8_t HAL_LCD_Frame_t[HAL_LCD_FRAME_SIZE];
+
+typedef struct
 {
-    /* --- (9) Day-of-week indicators ---------------------------------------- */
-    LCD_SEG_DOW_1 = 0,   /* Monday    */
-    LCD_SEG_DOW_2,       /* Tuesday   */
-    LCD_SEG_DOW_3,       /* Wednesday */
-    LCD_SEG_DOW_4,       /* Thursday  */
-    LCD_SEG_DOW_5,       /* Friday    */
-    LCD_SEG_DOW_6,       /* Saturday  */
-    LCD_SEG_DOW_7,       /* Sunday    */
+  uint8_t lcd_pin; /* LCD physical SEG pin: 1 to 34 */
+  uint8_t com;     /* LCD COM number: 1 to 8 */
+} HAL_LCD_Segment_t;
 
-    /* --- (17) Operating-mode indicators ------------------------------------- */
-    LCD_SEG_MODE_AUTO,      /* Automatic mode             */
-    LCD_SEG_MODE_RANDOM,    /* Random switching mode      */
-    LCD_SEG_MODE_HOLIDAY,   /* Holiday / block mode       */
-    LCD_SEG_MODE_MANUAL,    /* Manual override mode       */
-
-    /* --- (18) Format and astronomical-direction icons ----------------------- */
-    LCD_SEG_FMT_24H,        /* Lit = 24 h format; absent = 12 h format */
-    LCD_SEG_ASTRO_RISE,     /* Sunrise icon                             */
-    LCD_SEG_ASTRO_SET,      /* Sunset icon                              */
-
-    /* --- (10) Channel 1 state ---------------------------------------------- */
-    LCD_SEG_CH1_ON,         /* Channel 1 relay currently ON   */
-    LCD_SEG_CH1_OFF,        /* Channel 1 relay currently OFF  */
-    LCD_SEG_CH1_ASTRO,      /* Astronomical switching enabled */
-    LCD_SEG_CH1_PROG,       /* Time program active            */
-
-    /* --- (19) Channel 1 weekday program slots (bit 0 = Mon, bit 6 = Sun) --- */
-    LCD_SEG_CH1_WEEK_1,     /* Monday    */
-    LCD_SEG_CH1_WEEK_2,     /* Tuesday   */
-    LCD_SEG_CH1_WEEK_3,     /* Wednesday */
-    LCD_SEG_CH1_WEEK_4,     /* Thursday  */
-    LCD_SEG_CH1_WEEK_5,     /* Friday    */
-    LCD_SEG_CH1_WEEK_6,     /* Saturday  */
-    LCD_SEG_CH1_WEEK_7,     /* Sunday    */
-
-    /* --- (11) Channel 2 state ---------------------------------------------- */
-    LCD_SEG_CH2_ON,
-    LCD_SEG_CH2_OFF,
-    LCD_SEG_CH2_ASTRO,
-    LCD_SEG_CH2_PROG,
-
-    /* --- (19) Channel 2 weekday program slots ------------------------------- */
-    LCD_SEG_CH2_WEEK_1,
-    LCD_SEG_CH2_WEEK_2,
-    LCD_SEG_CH2_WEEK_3,
-    LCD_SEG_CH2_WEEK_4,
-    LCD_SEG_CH2_WEEK_5,
-    LCD_SEG_CH2_WEEK_6,
-    LCD_SEG_CH2_WEEK_7,
-
-    /* --- (12) Date / setting-menu icon ------------------------------------- */
-    LCD_SEG_CALENDAR,
-
-    /* --- (13) Time display ------------------------------------------------- */
-    LCD_SEG_TIME_COLON,     /* The ':' separator between HH and MM */
-
-    LCD_SEG_COUNT           /* Sentinel — number of named segments  */
-} LcdSegment_t;
-
-/* =========================================================================
- * Seven-segment digit positions (item 13 — large time display)
- * ========================================================================= */
-
-typedef enum
-{
-    LCD_DIGIT_HOUR_TENS  = 0, /* Leftmost  — tens of hours   */
-    LCD_DIGIT_HOUR_UNITS = 1, /* Second    — units of hours  */
-    LCD_DIGIT_MIN_TENS   = 2, /* Third     — tens of minutes */
-    LCD_DIGIT_MIN_UNITS  = 3, /* Rightmost — units of minutes */
-    LCD_DIGIT_COUNT      = 4
-} LcdTimeDigitPos_t;
-
-/* Pass as 'value' to HAL_LCD_SetTimeDigit to extinguish all sub-segments */
-#define LCD_DIGIT_BLANK  (0xFFu)
-
-/* =========================================================================
- * Public API
- * ========================================================================= */
-
-/* Initialise COM/SEG port pins and start the mux refresh timer.
- * Must be called once at startup before any other HAL_LCD function. */
 void HAL_LCD_Init(void);
+void LCD_Clear_Display_RAM(void);
 
-/* Set or clear a single named segment in the RAM buffer.
- * Changes are not visible until the next HAL_LCD_Update() call. */
-void HAL_LCD_SetSegment(LcdSegment_t segment, bool on);
+/* --------------------------------------------------------------------------
+ * Frame helper APIs
+ * -------------------------------------------------------------------------- */
 
-/* Encode a decimal digit (0–9) into one of the four large time digit positions.
- * Pass LCD_DIGIT_BLANK to extinguish all sub-segments for that position.
- * Changes are not visible until the next HAL_LCD_Update() call. */
-void HAL_LCD_SetTimeDigit(LcdTimeDigitPos_t pos, uint8_t value);
+void HAL_LCD_ClearFrame(HAL_LCD_Frame_t frame);
+void HAL_LCD_AllOnFrame(HAL_LCD_Frame_t frame);
 
-/* Commit the current segment buffer.  Call once after a complete group of
- * SetSegment / SetTimeDigit calls to apply all changes simultaneously. */
-void HAL_LCD_Update(void);
+/* --------------------------------------------------------------------------
+ * LCD RAM write APIs
+ * -------------------------------------------------------------------------- */
+
+void HAL_LCD_WriteFrame(const HAL_LCD_Frame_t frame);
+void HAL_LCD_WriteRaw(const uint8_t *buffer, uint8_t length);
+
+/* --------------------------------------------------------------------------
+ * Direct display APIs
+ * -------------------------------------------------------------------------- */
+
+void HAL_LCD_Clear(void);
+void HAL_LCD_AllOn(void);
+
+/* --------------------------------------------------------------------------
+ * Crosspoint APIs
+ *
+ * lcd_pin: 1 to 34
+ * com    : 1 to 8
+ * -------------------------------------------------------------------------- */
+
+void HAL_LCD_SetCrossPointInFrame(HAL_LCD_Frame_t frame, uint8_t lcd_pin, uint8_t com);
+void HAL_LCD_ClearCrossPointInFrame(HAL_LCD_Frame_t frame, uint8_t lcd_pin, uint8_t com);
+void HAL_LCD_WriteCrossPointInFrame(HAL_LCD_Frame_t frame, uint8_t lcd_pin, uint8_t com, uint8_t on);
+
+/* --------------------------------------------------------------------------
+ * Segment APIs
+ *
+ * These work with {lcd_pin, com}.
+ * Later, application-layer code can name segments like T1, Auto, OFF, etc.
+ * -------------------------------------------------------------------------- */
+
+void HAL_LCD_SetSegmentInFrame(HAL_LCD_Frame_t frame, const HAL_LCD_Segment_t *segment);
+void HAL_LCD_ClearSegmentInFrame(HAL_LCD_Frame_t frame, const HAL_LCD_Segment_t *segment);
+void HAL_LCD_WriteSegmentInFrame(HAL_LCD_Frame_t frame,
+                                 const HAL_LCD_Segment_t *segment,
+                                 uint8_t on);
+
+/* --------------------------------------------------------------------------
+ * Optional direct LCD RAM segment APIs
+ *
+ * These immediately modify LCD RAM, not the frame buffer.
+ * Use mostly for quick debug.
+ * -------------------------------------------------------------------------- */
+
+void HAL_LCD_SetCrossPoint(uint8_t lcd_pin, uint8_t com);
+void HAL_LCD_ClearCrossPoint(uint8_t lcd_pin, uint8_t com);
+void HAL_LCD_WriteCrossPoint(uint8_t lcd_pin, uint8_t com, uint8_t on);
 
 #endif /* HAL_LCD_H */

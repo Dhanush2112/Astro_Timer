@@ -8,191 +8,440 @@
 
 #include "LUI.h"
 #include "HAL_LCD/HAL_LCD.h"
-#include "DateTime/DateTime.h"
-#include "CfgDataStore/ParameterBlock.h"
+#include "LUI_GlassMap.h"
+#include "HAL_RTC.h"
 
-/* =========================================================================
- * Internal helpers
- * ========================================================================= */
+#ifndef NULL
+#define NULL ((void *)0)
+#endif
 
-/* Drive all seven day-of-week segments, lighting only the current day. */
-static void render_day_of_week(uint8_t day_of_week)
+#define LUI_DIG_A       (0x01U)
+#define LUI_DIG_B       (0x02U)
+#define LUI_DIG_C       (0x04U)
+#define LUI_DIG_D       (0x08U)
+#define LUI_DIG_E       (0x10U)
+#define LUI_DIG_F       (0x20U)
+#define LUI_DIG_G       (0x40U)
+
+/*
+ * IMPORTANT:
+ *
+ * Current generated glass map does not yet contain LCD_SEG_14C
+ * because that designator was ambiguous in the LCD table extraction.
+ *
+ * For now, keep 14C disabled.
+ * After hardware walking test identifies 14C, replace this with the
+ * correct LCD_SEG_xxx value.
+ */
+#define LUI_TIME_SEG_14C       LCD_SEG_INVALID
+
+typedef struct
 {
-    /* day_of_week: 1 = Monday … 7 = Sunday.
-     * LCD_SEG_DOW_1 corresponds to Monday, so the segment index offset
-     * from LCD_SEG_DOW_1 is (day_of_week - 1). */
-    for (uint8_t d = 0u; d < 7u; d++)
+    LUI_GlassSegmentId_t A;
+    LUI_GlassSegmentId_t B;
+    LUI_GlassSegmentId_t C;
+    LUI_GlassSegmentId_t D;
+    LUI_GlassSegmentId_t E;
+    LUI_GlassSegmentId_t F;
+    LUI_GlassSegmentId_t G;
+} LUI_TimeDigit_t;
+
+
+/*
+ * Time display digit assignment:
+ *
+ * Digit 10 -> Hour tens
+ * Digit 11 -> Hour ones
+ * Digit 12 -> Minute tens
+ * Digit 13 -> Minute ones
+ * Digit 14 -> Second tens
+ * Digit 15 -> Second ones
+ */
+static const LUI_TimeDigit_t s_timeDigits[6] =
+{
+    /*
+     * Digit 10
+     */
     {
-        HAL_LCD_SetSegment((LcdSegment_t)(LCD_SEG_DOW_1 + d),
-                           (d == (day_of_week - 1u)));
+        LCD_SEG_10A,
+        LCD_SEG_10B,
+        LCD_SEG_10C,
+        LCD_SEG_10D,
+        LCD_SEG_10E,
+        LCD_SEG_10F,
+        LCD_SEG_10G
+    },
+
+    /*
+     * Digit 11
+     */
+    {
+        LCD_SEG_11A,
+        LCD_SEG_11B,
+        LCD_SEG_11C,
+        LCD_SEG_11D,
+        LCD_SEG_11E,
+        LCD_SEG_11F,
+        LCD_SEG_11G
+    },
+
+    /*
+     * Digit 12
+     */
+    {
+        LCD_SEG_12A,
+        LCD_SEG_12B,
+        LCD_SEG_12C,
+        LCD_SEG_12D,
+        LCD_SEG_12E,
+        LCD_SEG_12F,
+        LCD_SEG_12G
+    },
+
+    /*
+     * Digit 13
+     */
+    {
+        LCD_SEG_13A,
+        LCD_SEG_13B,
+        LCD_SEG_13C,
+        LCD_SEG_13D,
+        LCD_SEG_13E,
+        LCD_SEG_13F,
+        LCD_SEG_13G
+    },
+
+    /*
+     * Digit 14
+     *
+     * 14C is pending verification.
+     */
+    {
+        LCD_SEG_14A,
+        LCD_SEG_14B,
+        LCD_SEG_14C,
+        LCD_SEG_14D,
+        LCD_SEG_14E,
+        LCD_SEG_14F,
+        LCD_SEG_14G
+    },
+
+    /*
+     * Digit 15
+     */
+    {
+        LCD_SEG_15A,
+        LCD_SEG_15B,
+        LCD_SEG_15C,
+        LCD_SEG_15D,
+        LCD_SEG_15E,
+        LCD_SEG_15F,
+        LCD_SEG_15G
+    }
+};
+
+
+/*
+ * Seven-segment digit font.
+ *
+ * bit0 -> A
+ * bit1 -> B
+ * bit2 -> C
+ * bit3 -> D
+ * bit4 -> E
+ * bit5 -> F
+ * bit6 -> G
+ */
+static const uint8_t s_digitFont[10] =
+{
+    /* 0 */ (LUI_DIG_A | LUI_DIG_B | LUI_DIG_C |
+             LUI_DIG_D | LUI_DIG_E | LUI_DIG_F),
+
+    /* 1 */ (LUI_DIG_B | LUI_DIG_C),
+
+    /* 2 */ (LUI_DIG_A | LUI_DIG_B | LUI_DIG_D |
+             LUI_DIG_E | LUI_DIG_G),
+
+    /* 3 */ (LUI_DIG_A | LUI_DIG_B | LUI_DIG_C |
+             LUI_DIG_D | LUI_DIG_G),
+
+    /* 4 */ (LUI_DIG_B | LUI_DIG_C |
+             LUI_DIG_F | LUI_DIG_G),
+
+    /* 5 */ (LUI_DIG_A | LUI_DIG_C | LUI_DIG_D |
+             LUI_DIG_F | LUI_DIG_G),
+
+    /* 6 */ (LUI_DIG_A | LUI_DIG_C | LUI_DIG_D |
+             LUI_DIG_E | LUI_DIG_F | LUI_DIG_G),
+
+    /* 7 */ (LUI_DIG_A | LUI_DIG_B | LUI_DIG_C),
+
+    /* 8 */ (LUI_DIG_A | LUI_DIG_B | LUI_DIG_C |
+             LUI_DIG_D | LUI_DIG_E | LUI_DIG_F |
+             LUI_DIG_G),
+
+    /* 9 */ (LUI_DIG_A | LUI_DIG_B | LUI_DIG_C |
+             LUI_DIG_D | LUI_DIG_F | LUI_DIG_G)
+};
+
+
+static void LUI_Time_WriteSegment(LUI_GlassSegmentId_t segment, uint8_t on)
+{
+    if (segment == LCD_SEG_INVALID)
+    {
+        return;
+    }
+
+    LUI_Glass_Write(segment, on);
+}
+
+
+static void LUI_Time_ClearDigit(uint8_t digit_index)
+{
+    const LUI_TimeDigit_t *digit;
+
+    if (digit_index >= 6U)
+    {
+        return;
+    }
+
+    digit = &s_timeDigits[digit_index];
+
+    LUI_Time_WriteSegment(digit->A, 0U);
+    LUI_Time_WriteSegment(digit->B, 0U);
+    LUI_Time_WriteSegment(digit->C, 0U);
+    LUI_Time_WriteSegment(digit->D, 0U);
+    LUI_Time_WriteSegment(digit->E, 0U);
+    LUI_Time_WriteSegment(digit->F, 0U);
+    LUI_Time_WriteSegment(digit->G, 0U);
+}
+
+
+static void LUI_Time_WriteDigit(uint8_t digit_index, uint8_t value)
+{
+    const LUI_TimeDigit_t *digit;
+    uint8_t pattern;
+
+    if (digit_index >= 6U)
+    {
+        return;
+    }
+
+    if (value > 9U)
+    {
+        return;
+    }
+
+    digit = &s_timeDigits[digit_index];
+    pattern = s_digitFont[value];
+
+    LUI_Time_WriteSegment(digit->A, (uint8_t)(pattern & LUI_DIG_A));
+    LUI_Time_WriteSegment(digit->B, (uint8_t)(pattern & LUI_DIG_B));
+    LUI_Time_WriteSegment(digit->C, (uint8_t)(pattern & LUI_DIG_C));
+    LUI_Time_WriteSegment(digit->D, (uint8_t)(pattern & LUI_DIG_D));
+    LUI_Time_WriteSegment(digit->E, (uint8_t)(pattern & LUI_DIG_E));
+    LUI_Time_WriteSegment(digit->F, (uint8_t)(pattern & LUI_DIG_F));
+    LUI_Time_WriteSegment(digit->G, (uint8_t)(pattern & LUI_DIG_G));
+}
+
+
+void LUI_Time_Init(void)
+{
+  LCD_Clear_Display_RAM();
+  LUI_Time_Clear();
+}
+
+
+void LUI_Time_Clear(void)
+{
+    uint8_t i;
+
+    for (i = 0U; i < 6U; i++)
+    {
+        LUI_Time_ClearDigit(i);
+    }
+
+    LUI_Time_SetColon(0U);
+}
+
+
+void LUI_Time_SetColon(uint8_t on)
+{
+    /*
+     * Colon / separator points identified by user:
+     * Y9, Y11, Y12
+     */
+    LUI_Glass_Write(LCD_SEG_Y9, on);
+    LUI_Glass_Write(LCD_SEG_Y11, on);
+    LUI_Glass_Write(LCD_SEG_Y12, on);
+}
+
+
+void LUI_Time_WriteTime(uint8_t hour, uint8_t minute, uint8_t second)
+{
+    uint8_t h10;
+    uint8_t h1;
+    uint8_t m10;
+    uint8_t m1;
+    uint8_t s10;
+    uint8_t s1;
+
+    if (hour > 23U)
+    {
+        hour = 0U;
+    }
+
+    if (minute > 59U)
+    {
+        minute = 0U;
+    }
+
+    if (second > 59U)
+    {
+        second = 0U;
+    }
+
+    h10 = (uint8_t)(hour / 10U);
+    h1  = (uint8_t)(hour % 10U);
+
+    m10 = (uint8_t)(minute / 10U);
+    m1  = (uint8_t)(minute % 10U);
+
+    s10 = (uint8_t)(second / 10U);
+    s1  = (uint8_t)(second % 10U);
+
+    /*
+     * Clear only time digits before re-writing time.
+     * This avoids disturbing other Home screen symbols.
+     */
+    LUI_Time_Clear();
+
+    /*
+     * HH:MM:ss
+     *
+     * 10 11 : 12 13 : 14 15
+     */
+    LUI_Time_WriteDigit(0U, h10);
+    LUI_Time_WriteDigit(1U, h1);
+
+    LUI_Time_WriteDigit(2U, m10);
+    LUI_Time_WriteDigit(3U, m1);
+
+    LUI_Time_WriteDigit(4U, s10);
+    LUI_Time_WriteDigit(5U, s1);
+
+    LUI_Time_SetColon(1U);
+}
+
+
+void LUI_Time_Task(void)
+{
+    static uint8_t s_lastSecond = 0xFFU;
+
+    HAL_RTC_DateTime_t now;
+
+    if (HAL_RTC_GetDateTime(&now) == 0U)
+    {
+        return;
+    }
+
+    /*
+     * Update only when second changes.
+     */
+    if (now.second == s_lastSecond)
+    {
+        return;
+    }
+
+    s_lastSecond = now.second;
+
+    LUI_Time_WriteTime(now.hour, now.minute, now.second);
+}
+
+
+void LUI_Time_DebugShow_08_08_08(void)
+{
+    LUI_Time_WriteTime(8U, 8U, 8U);
+}
+
+
+void LUI_Time_DebugDelay(uint32_t delay_count)
+{
+    while (delay_count-- != 0UL)
+    {
+        NOP();
     }
 }
 
-/* Drive all four mode segments, lighting only the active mode. */
-static void render_mode(OperatingMode_t mode)
-{
-    HAL_LCD_SetSegment(LCD_SEG_MODE_AUTO,    (mode == MODE_AUTO));
-    HAL_LCD_SetSegment(LCD_SEG_MODE_RANDOM,  (mode == MODE_RANDOM));
-    HAL_LCD_SetSegment(LCD_SEG_MODE_HOLIDAY, (mode == MODE_HOLIDAY));
-    HAL_LCD_SetSegment(LCD_SEG_MODE_MANUAL,  (mode == MODE_MANUAL));
-}
 
-/* Drive channel state segments for one channel.
- * on_seg / off_seg : the ON and OFF label segments for this channel.
- * astro_seg / prog_seg : the mode-icon segments. */
-static void render_channel(LcdSegment_t on_seg, LcdSegment_t off_seg,
-                            LcdSegment_t astro_seg, LcdSegment_t prog_seg,
-                            bool output_on, ChannelMode_t astro_mode,
-                            bool prog_active)
+static void LUI_Time_DebugWalkOneDigit(uint8_t digit_index,
+                                       uint32_t delay_count)
 {
-    HAL_LCD_SetSegment(on_seg,    output_on);
-    HAL_LCD_SetSegment(off_seg,  !output_on);
-    HAL_LCD_SetSegment(astro_seg, (astro_mode != CHANNEL_MODE_DISABLED));
-    HAL_LCD_SetSegment(prog_seg,  prog_active);
-}
+    const LUI_TimeDigit_t *digit;
 
-/* Drive the seven weekday-program slots for one channel from a bitmask.
- * week_1_seg : the LCD_SEG_CH*_WEEK_1 segment for this channel.
- * week_mask  : bit 0 = Monday … bit 6 = Sunday. */
-static void render_week_mask(LcdSegment_t week_1_seg, uint8_t week_mask)
-{
-    for (uint8_t d = 0u; d < 7u; d++)
+    if (digit_index >= 6U)
     {
-        HAL_LCD_SetSegment((LcdSegment_t)(week_1_seg + d),
-                           ((week_mask >> d) & 0x01u) != 0u);
-    }
-}
-
-/* Drive the large HH:MM time display. */
-static void render_time(uint8_t hour, uint8_t minute, bool colon_on, bool fmt_24h)
-{
-    uint8_t display_hour = hour;
-
-    if (!fmt_24h)
-    {
-        /* Convert 24 h to 12 h: 0 → 12, 13–23 → 1–11 */
-        if (display_hour == 0u)
-        {
-            display_hour = 12u;
-        }
-        else if (display_hour > 12u)
-        {
-            display_hour = display_hour - 12u;
-        }
-        else
-        {
-            /* 1–12 unchanged */
-        }
+        return;
     }
 
-    uint8_t hour_tens  = display_hour / 10u;
-    uint8_t hour_units = display_hour % 10u;
-    uint8_t min_tens   = minute / 10u;
-    uint8_t min_units  = minute % 10u;
+    digit = &s_timeDigits[digit_index];
 
-    /* In 12 h format, suppress the leading zero on the tens-of-hours digit */
-    HAL_LCD_SetTimeDigit(LCD_DIGIT_HOUR_TENS,
-                         (!fmt_24h && (hour_tens == 0u)) ? LCD_DIGIT_BLANK
-                                                         : hour_tens);
-    HAL_LCD_SetTimeDigit(LCD_DIGIT_HOUR_UNITS, hour_units);
-    HAL_LCD_SetTimeDigit(LCD_DIGIT_MIN_TENS,   min_tens);
-    HAL_LCD_SetTimeDigit(LCD_DIGIT_MIN_UNITS,  min_units);
-    HAL_LCD_SetSegment(LCD_SEG_TIME_COLON, colon_on);
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->A, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->B, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->C, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->D, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->E, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->F, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
+    LUI_Time_WriteSegment(digit->G, 1U);
+    LUI_Time_DebugDelay(delay_count);
+
+    LUI_Time_Clear();
 }
 
-/* =========================================================================
- * Public API
- * ========================================================================= */
 
-void LUI_Init(void)
+void LUI_Time_DebugWalkDigits(uint32_t delay_count)
 {
-    HAL_LCD_Init();
-    /* TODO: initialise button input GPIO via HAL_GPIO */
-}
+    uint8_t i;
 
-void LUI_Poll(void)
-{
-    /* TODO: scan buttons and drive menu state machine */
-
-    HomeScreenData_t data;
-    (void)memset(&data, 0, sizeof(data));
-
-    /* --- Time and date from RTC ----------------------------------------- */
+    for (i = 0U; i < 6U; i++)
     {
-        int16_t year;
-        uint8_t month, day, second;
-        DateTime_Get(&year, &month, &day,
-                     &data.hour, &data.minute, &second,
-                     &data.day_of_week);
-        (void)year; (void)month; (void)day; (void)second;
+        LUI_Time_DebugWalkOneDigit(i, delay_count);
     }
 
-    /* --- Operating mode from CfgDataStore -------------------------------- */
-    (void)ParameterBlock_GetParam(PARAM_MODE, &data.mode, sizeof(data.mode));
+    /*
+     * Walk colon segments also.
+     */
+    LUI_Time_Clear();
 
-    /* --- Channel astronomical mode from CfgDataStore --------------------- */
-    (void)ParameterBlock_GetParam(PARAM_CH0_ASTRO_MODE,
-                                  &data.ch1_astro_mode,
-                                  sizeof(data.ch1_astro_mode));
-    (void)ParameterBlock_GetParam(PARAM_CH1_ASTRO_MODE,
-                                  &data.ch2_astro_mode,
-                                  sizeof(data.ch2_astro_mode));
+    LUI_Glass_Set(LCD_SEG_Y9);
+    LUI_Time_DebugDelay(delay_count);
 
-    /* --- Channel output state -------------------------------------------- */
-    /* TODO: data.ch1_output_on / ch2_output_on ← Scheduler_GetChannelOutputs() */
+    LUI_Time_Clear();
+    LUI_Glass_Set(LCD_SEG_Y11);
+    LUI_Time_DebugDelay(delay_count);
 
-    /* --- Weekday program slots ------------------------------------------- */
-    /* TODO: data.ch1_week_mask / ch2_week_mask ← program query API (TBD)   */
+    LUI_Time_Clear();
+    LUI_Glass_Set(LCD_SEG_Y12);
+    LUI_Time_DebugDelay(delay_count);
 
-    /* --- Display format -------------------------------------------------- */
-    data.fmt_24h = true; /* TODO: read from CfgDataStore once param exists   */
-
-    /* --- Colon blink (steady ON until a 500 ms timer is available) ------- */
-    data.colon_on = true; /* TODO: toggle from HAL_RTC_SecondCallback()      */
-
-    LUI_HomeScreen_Render(&data);
+    LUI_Time_Clear();
 }
-
-void LUI_HomeScreen_Render(HomeScreenData_t const *pData)
-{
-    /* --- Item 9: Day of week -------------------------------------------- */
-    render_day_of_week(pData->day_of_week);
-
-    /* --- Item 17: Operating mode ---------------------------------------- */
-    render_mode(pData->mode);
-
-    /* --- Item 18: 24 h format + astronomical direction icons ------------- */
-    HAL_LCD_SetSegment(LCD_SEG_FMT_24H, pData->fmt_24h);
-    HAL_LCD_SetSegment(LCD_SEG_ASTRO_RISE,
-                       (pData->ch1_astro_mode == CHANNEL_MODE_SUNRISE_ON) ||
-                       (pData->ch2_astro_mode == CHANNEL_MODE_SUNRISE_ON));
-    HAL_LCD_SetSegment(LCD_SEG_ASTRO_SET,
-                       (pData->ch1_astro_mode == CHANNEL_MODE_SUNSET_ON) ||
-                       (pData->ch2_astro_mode == CHANNEL_MODE_SUNSET_ON));
-
-    /* --- Item 10: Channel 1 state --------------------------------------- */
-    render_channel(LCD_SEG_CH1_ON, LCD_SEG_CH1_OFF,
-                   LCD_SEG_CH1_ASTRO, LCD_SEG_CH1_PROG,
-                   pData->ch1_output_on, pData->ch1_astro_mode,
-                   pData->ch1_prog_active);
-
-    /* --- Item 11: Channel 2 state --------------------------------------- */
-    render_channel(LCD_SEG_CH2_ON, LCD_SEG_CH2_OFF,
-                   LCD_SEG_CH2_ASTRO, LCD_SEG_CH2_PROG,
-                   pData->ch2_output_on, pData->ch2_astro_mode,
-                   pData->ch2_prog_active);
-
-    /* --- Item 19: Weekday program slots --------------------------------- */
-    render_week_mask(LCD_SEG_CH1_WEEK_1, pData->ch1_week_mask);
-    render_week_mask(LCD_SEG_CH2_WEEK_1, pData->ch2_week_mask);
-
-    /* --- Item 12: Calendar icon ----------------------------------------- */
-    HAL_LCD_SetSegment(LCD_SEG_CALENDAR, pData->calendar_icon);
-
-    /* --- Item 13: Time display ------------------------------------------ */
-    render_time(pData->hour, pData->minute, pData->colon_on, pData->fmt_24h);
-
-    /* Commit all changes to the active buffer */
-    HAL_LCD_Update();
-}
-

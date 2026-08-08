@@ -51,50 +51,50 @@
 #define PIN_7                                   (1U << 7U)
 
 // Relay 1 output — P30, pin 32 (drives NPN Q2/BC847 base via R25)
-#define RELAY1_PIN                              PIN_0
-#define RELAY1_PORT                             PORT3
-#define RELAY1_DIR                              PORT3_DIR
+#define RELAY1_PIN                              PIN_5
+#define RELAY1_PORT                             PORT4
+#define RELAY1_DIR                              PORT_4_DIR
 
 // Relay 2 output — P77, pin 33 (drives NPN Q3/BC847 base via R26)
-#define RELAY2_PIN                              PIN_7
-#define RELAY2_PORT                             PORT7
-#define RELAY2_DIR                              PORT7_DIR
+#define RELAY2_PIN                              PIN_4
+#define RELAY2_PORT                             PORT4
+#define RELAY2_DIR                              PORT_4_DIR
 
 // Key inputs (active-low, pull-up resistors fitted)
 #define KEY1_PIN                                PIN_6  // P76 / KR6, pin 34
 #define KEY1_PORT                               PORT7
-#define KEY1_DIR                                PORT7_DIR
+#define KEY1_DIR                                PORT_7_DIR
 
 #define KEY2_PIN                                PIN_5  // P75 / KR5, pin 35
 #define KEY2_PORT                               PORT7
-#define KEY2_DIR                                PORT7_DIR
+#define KEY2_DIR                                PORT_7_DIR
 
 #define KEY3_PIN                                PIN_4  // P74 / KR4, pin 36
 #define KEY3_PORT                               PORT7
-#define KEY3_DIR                                PORT7_DIR
+#define KEY3_DIR                                PORT_7_DIR
 
 #define KEY4_PIN                                PIN_3  // P73 / KR3, pin 37
 #define KEY4_PORT                               PORT7
-#define KEY4_DIR                                PORT7_DIR
+#define KEY4_DIR                                PORT_7_DIR
 
 #define KEY5_PIN                                PIN_3  // P33 / INTP4, pin 29
 #define KEY5_PORT                               PORT3
-#define KEY5_DIR                                PORT3_DIR
+#define KEY5_DIR                                PORT_3_DIR
 
 // Backlight output — P41, pin 8 (gate drive for P-FET VB2470 via R7)
-#define BACKLIGHT_PIN                           PIN_1
+#define BACKLIGHT_PIN                           PIN_2
 #define BACKLIGHT_PORT                          PORT4
-#define BACKLIGHT_DIR                           PORT4_DIR
+#define BACKLIGHT_DIR                           PORT_4_DIR
 
 // External interrupt input — P137 / INTP0, pin 13
 #define INTP0_PIN                               PIN_7
 #define INTP0_PORT                              PORT13
-#define INTP0_DIR                               PORT13_DIR
+#define INTP0_DIR                               PORT_13_DIR
 
 // ADC input — P21 / ANI0, pin 79 (battery / supply voltage monitor)
 #define ADC1_PIN                                PIN_1
 #define ADC1_PORT                               PORT2
-#define ADC1_DIR                                PORT2_DIR
+#define ADC1_DIR                                PORT_2_DIR
 
 // LCD controller reserved pin masks
 // Pins below are driven by the LCD peripheral and must never be used as GPIO.

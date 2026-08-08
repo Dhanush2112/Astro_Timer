@@ -27,6 +27,7 @@ void Scheduler_RunMinuteTick(void)
 
 void Scheduler_RunFiveSecondTick(void)
 {
-  HAL_GPIO_TogglePinState(RELAY1_PORT, RELAY1_PIN);
-  HAL_GPIO_TogglePinState(RELAY2_PORT, RELAY2_PIN);
+  GPIO_TOGGLE(RELAY1_PORT, RELAY1_PIN);
+  GPIO_TOGGLE(RELAY2_PORT, RELAY2_PIN);
+  // HAL_LCD_AllSegmentsToggle();
 }

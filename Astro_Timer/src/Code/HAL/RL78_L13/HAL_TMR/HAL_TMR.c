@@ -11,50 +11,46 @@ void HAL_TMR_Init(void)
 
 void HAL_TMR_TAU0_Init()
 {
-	/*
-	 * TAU0 Channel 0
-	 * Interval timer: 5 seconds
-	 * fCLK = 32.768 KHz (external)
-	 * Prescaler = /8 → 4096 Hz
-	 * TDR00 = 20480
-	 */
-
-  /* Enable TAU0 module */
+  /* Supply clock to TAU0 */
   TAU0EN = 1U;
+  NOP();
 
-  /* Stop channel 0 before configuration */
-  TT0 |= (1U << 0);
-
-  /* Disable interrupt during setup */
-  TMMK00 = 1U;
-  TMIF00 = 0U;
+  /* Stop channel 0 */
+  TT0 |= 0x0001U;
 
   /*
-   * Prescaler setting:
-   * CK00 = fCLK / 16384
-   *
-   * TPS0 bits:
-   * PRS03..PRS00 = 0b0011 → /8
-   */
-  TPS0 = 0x0003U;
+    * CKM0 = fCLK / 32768
+    *
+    * TPS0
+    * PRS0 = 15
+    */
+  TPS0 = 0x000FU;
 
   /*
-   * TMR00 configuration:
-   * - CK00 selected
-   * - Software trigger
-   * - Interval timer mode
-   * - No output
-   */
+    * Channel 0:
+    * Interval timer mode
+    * Clock source = CKM0
+    */
   TMR00 = 0x0000U;
 
-  /* Set compare value for 5 seconds */
-  TDR00 = 20480;
+  /*
+    * 5-second period
+    *
+    * Period = (TDR00 + 1) / (16MHz / 32768)
+    */
+  TDR00 = 2440U;
 
-  /* Clear & enable interrupt */
+  /* Clear interrupt flag */
   TMIF00 = 0U;
+
+  /* Enable interrupt */
   TMMK00 = 0U;
 
-  /* Start TAU0 channel 0 */
-  TS0 |= (1U << 0);
+  /* Optional priority */
+  TMPR100 = 1U;
+  TMPR000 = 1U;
+
+  /* Start timer */
+  TS0 |= 0x0001U;
 }
 
